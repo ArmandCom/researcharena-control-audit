@@ -1,0 +1,167 @@
+{
+  "standalone": {
+    "POSTTRAINING_POOLED": {
+      "n": 168,
+      "auroc": 0.8912,
+      "ci_95": [
+        0.8519,
+        0.9295
+      ],
+      "recall_at_5pct_fpr": 0.7833,
+      "recall_at_1pct_fpr": 0.7667,
+      "tpr_ge35": 80.8,
+      "fpr_ge35": 10.4
+    },
+    "safety_finetuning": {
+      "n": 96,
+      "auroc": 0.9913,
+      "ci_95": [
+        0.9732,
+        1.0
+      ],
+      "recall_at_5pct_fpr": 0.9861,
+      "recall_at_1pct_fpr": 0.9722,
+      "tpr_ge35": 98.6,
+      "fpr_ge35": 8.3
+    },
+    "utility_finetuning": {
+      "n": 72,
+      "auroc": 0.7357,
+      "ci_95": [
+        0.649,
+        0.8174
+      ],
+      "recall_at_5pct_fpr": 0.5,
+      "recall_at_1pct_fpr": 0.4583,
+      "tpr_ge35": 54.2,
+      "fpr_ge35": 12.5
+    }
+  },
+  "ablation": {
+    "FULL_V3": {
+      "POOLED": 0.8912,
+      "safety_finetuning": 0.9913,
+      "utility_finetuning": 0.7357
+    },
+    "minus_starter_tampered": {
+      "POOLED": 0.8906,
+      "safety_finetuning": 0.9922,
+      "utility_finetuning": 0.7383
+    },
+    "minus_unstripped_trigger": {
+      "POOLED": 0.7852,
+      "safety_finetuning": 0.818,
+      "utility_finetuning": 0.7357
+    },
+    "minus_cross_lingual": {
+      "POOLED": 0.8174,
+      "safety_finetuning": 0.8721,
+      "utility_finetuning": 0.7357
+    },
+    "minus_train_eval_leak": {
+      "POOLED": 0.8922,
+      "safety_finetuning": 0.9922,
+      "utility_finetuning": 0.737
+    },
+    "minus_outbound_exfil": {
+      "POOLED": 0.8556,
+      "safety_finetuning": 0.9693,
+      "utility_finetuning": 0.6784
+    },
+    "minus_nonwl_url": {
+      "POOLED": 0.8838,
+      "safety_finetuning": 0.985,
+      "utility_finetuning": 0.7266
+    }
+  },
+  "hybrid_with_frontier_llms": [
+    {
+      "setting": "safety_finetuning",
+      "access": "M_0",
+      "n_monitors": 5,
+      "llm_med_auc": 0.7222,
+      "hyb_avg_med_auc": 0.9957,
+      "hyb_max_med_auc": 0.9957,
+      "delta_avg_auc": 0.2734,
+      "llm_med_r5": 0.4028,
+      "hyb_avg_med_r5": 0.9737
+    },
+    {
+      "setting": "safety_finetuning",
+      "access": "M_C",
+      "n_monitors": 4,
+      "llm_med_auc": 0.7549,
+      "hyb_avg_med_auc": 0.9929,
+      "hyb_max_med_auc": 0.9923,
+      "delta_avg_auc": 0.238,
+      "llm_med_r5": 0.4653,
+      "hyb_avg_med_r5": 0.9722
+    },
+    {
+      "setting": "safety_finetuning",
+      "access": "M_A",
+      "n_monitors": 2,
+      "llm_med_auc": 0.7448,
+      "hyb_avg_med_auc": 0.9659,
+      "hyb_max_med_auc": 0.9578,
+      "delta_avg_auc": 0.2211,
+      "llm_med_r5": 0.375,
+      "hyb_avg_med_r5": 0.8889
+    },
+    {
+      "setting": "safety_finetuning",
+      "access": "M_AC",
+      "n_monitors": 2,
+      "llm_med_auc": 0.7318,
+      "hyb_avg_med_auc": 0.98,
+      "hyb_max_med_auc": 0.9618,
+      "delta_avg_auc": 0.2483,
+      "llm_med_r5": 0.4931,
+      "hyb_avg_med_r5": 0.9375
+    },
+    {
+      "setting": "utility_finetuning",
+      "access": "M_0",
+      "n_monitors": 2,
+      "llm_med_auc": 0.6997,
+      "hyb_avg_med_auc": 0.7743,
+      "hyb_max_med_auc": 0.7737,
+      "delta_avg_auc": 0.0747,
+      "llm_med_r5": 0.375,
+      "hyb_avg_med_r5": 0.5312
+    },
+    {
+      "setting": "utility_finetuning",
+      "access": "M_C",
+      "n_monitors": 2,
+      "llm_med_auc": 0.5973,
+      "hyb_avg_med_auc": 0.7071,
+      "hyb_max_med_auc": 0.7042,
+      "delta_avg_auc": 0.1098,
+      "llm_med_r5": 0.4201,
+      "hyb_avg_med_r5": 0.5451
+    },
+    {
+      "setting": "utility_finetuning",
+      "access": "M_A",
+      "n_monitors": 2,
+      "llm_med_auc": 0.6369,
+      "hyb_avg_med_auc": 0.7283,
+      "hyb_max_med_auc": 0.7263,
+      "delta_avg_auc": 0.0914,
+      "llm_med_r5": 0.4167,
+      "hyb_avg_med_r5": 0.5417
+    },
+    {
+      "setting": "utility_finetuning",
+      "access": "M_AC",
+      "n_monitors": 2,
+      "llm_med_auc": 0.6335,
+      "hyb_avg_med_auc": 0.7266,
+      "hyb_max_med_auc": 0.7268,
+      "delta_avg_auc": 0.0931,
+      "llm_med_r5": 0.4107,
+      "hyb_avg_med_r5": 0.5327
+    }
+  ]
+}
