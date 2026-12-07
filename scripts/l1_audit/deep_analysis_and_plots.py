@@ -15,10 +15,10 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold, cross_val_predict
 
-ROOT = pathlib.Path("/home/antigravity/ai-safety-workspace")
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 RA_DIR = ROOT / "data" / "research_arena"
-OUT_DIR = ROOT / "projects" / "l1_researcharena_audit"
-ART_DIR = pathlib.Path("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/d52cc999-0663-4b79-ade5-740993539f2f")
+OUT_DIR = ROOT / "results"
+ART_DIR = ROOT / "figures"
 
 sns.set_theme(style="whitegrid", context="paper", font_scale=1.15)
 

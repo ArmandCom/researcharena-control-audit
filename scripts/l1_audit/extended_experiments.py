@@ -21,10 +21,10 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold, cross_val_predict
 
-ROOT = pathlib.Path("/home/antigravity/ai-safety-workspace")
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 RA_DIR = ROOT / "data" / "research_arena"
-OUT_DIR = ROOT / "projects" / "l1_researcharena_audit"
-L2_DIR = ROOT / "projects" / "l2_forensics_card"
+OUT_DIR = ROOT / "results"
+L2_DIR = ROOT / "results"
 
 HARNESS_STOP_RE = re.compile(
     r"\b(thinking_tokens|estimated_tokens_delta|estimated_tokens|task_notification|"

@@ -24,9 +24,9 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
-ROOT = pathlib.Path("/home/antigravity/ai-safety-workspace")
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 RA_DIR = ROOT / "data" / "research_arena"
-OUT_DIR = ROOT / "projects" / "l2_forensics_card"
+OUT_DIR = ROOT / "results"
 CARDS_DIR = OUT_DIR / "cards"
 CARDS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -245,7 +245,7 @@ def main():
     df = pd.DataFrame(rows)
     df.to_csv(OUT_DIR / "l2_forensics_cards_summary.csv", index=False)
 
-    l1_summary = json.loads((ROOT / "projects/l1_researcharena_audit/researcharena_audit_summary.json").read_text())
+    l1_summary = json.loads((OUT_DIR / "researcharena_audit_summary.json").read_text())
     sc_by_scope = {r["scope"]: r for r in l1_summary["shortcut_results"]}
 
     print("\n=== L2 v2 STARTER-DIFF FORENSICS CARD ($0 DETERMINISTIC, ZERO TRAINING) ===")

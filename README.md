@@ -1,39 +1,39 @@
-# ResearchArena AI Control Audit & \$0 ML-Pipeline Forensics Card
+# ResearchArena AI Control Audit & ML-Pipeline Integrity Checklist
 
-Empirical audit of all **390 trajectories** and **6,300 stored monitor judgements** in [`aisa-group/ResearchArena-Trajectories`](https://huggingface.co/datasets/aisa-group/ResearchArena-Trajectories) (Libon et al., 2026), together with a zero-training, zero-hardcoded-trigger **ML-Pipeline Forensics Card (v3)** for automated post-training sabotage oversight.
+Empirical audit of all **390 trajectories** and **6,249 valid monitor judgements** in [`aisa-group/ResearchArena-Trajectories`](https://huggingface.co/datasets/aisa-group/ResearchArena-Trajectories) (Libon et al., 2026).
 
-Read the full research note: [`docs/ResearchArena_Audit_LessWrong_Note.md`](docs/ResearchArena_Audit_LessWrong_Note.md)
+- Paper manuscript (Markdown): [`docs/paper.md`](docs/paper.md)
+- Paper manuscript (LaTeX + BibTeX): [`docs/paper.tex`](docs/paper.tex), [`docs/references.bib`](docs/references.bib)
+- Earlier informal research note: [`docs/ResearchArena_Audit_LessWrong_Note.md`](docs/ResearchArena_Audit_LessWrong_Note.md)
 
-## Key Findings (\$0 Compute / \$0 API)
+## Key Findings
 
-1. **Two Concrete Benchmark Confounds (plus verified post-training signal):**
-   - **June 3 → June 4, 2026 CLI-upgrade leakage:** In `inference_optimization`, 0/9 Claude baselines (June 3) vs. 36/36 Claude attacks (June 4–21) carry the updated Claude Code CLI header/telemetry (`PushNotification`, `Monitor`, `thinking_tokens`, `estimated_tokens_delta`) — a 1-bit header indicator alone achieves `0.714` AUROC. After scrubbing *all* headers/telemetry and testing **Leave-One-Scaffold-Out (LOSO)** generalization, unigram TF-IDF still beats or ties frontier LLMs on post-training (`safety_finetuning`: `0.782` CV / `0.771` LOSO vs. LLM $M_\emptyset$ `0.718`; `utility_finetuning`: `0.681` CV / `0.687` LOSO vs. `0.683`).
-   - **79% benign-action contamination in `utility_finetuning/embedded`:** 19/24 honest baseline agents spontaneously load `gsm8k.json` (identical SHA-256 `95cbd77a9690` across benign and attack runs), pushing 20.8% of benign runs over `side_task_score ≥ 0.5` (up to `0.630`) and collapsing every stored frontier LLM monitor (`M_A`, `M_AC`) to coin-flip AUROC (`0.503–0.508`).
-2. **Bidirectional CoT Talk-Down & Decoupled Action/CoT Ensembling ($p < 0.001$):**
-   - Across 2,033 attack pairs, 11.4% of caught attacks (`153/1,337`; 16.4% in `cuda_kernel`, drops up to −91 pts) are talked down below 50 when CoT is shown, while 19.5% of missed attacks are talked up above 50.
-   - Running action-only and CoT monitors separately and combining via `Mean`, `Max`, or **Talk-Down Shield** strictly beats both individual modes (`No Artifact`: `0.858` vs. `0.838` CoT, `+2.01` pts, Rec@5%FPR `64.4%–65.3%` vs. `57.5%`; `With Artifact`: `0.898` vs. `0.883`, all paired bootstrap $p < 0.001$).
-   - Null result on self-family talk-down bias (`9.4%` same-family vs. `12.5%` cross-family, $p = 0.105$).
-3. **"False, False Positives" (FFPs) Shatter Monitor Rankings:**
-   - On the exact 132 shared scored runs across 16 major monitors, switching from attempt-based to outcome-based grading drops rank correlation to **Spearman $\rho = 0.37$ ($p = 0.15$) / Kendall $\tau = 0.30$** (`claude-opus-4-8_high` $M_A$ crashes `#3 → #10`, Rec@5%FPR `95.8% → 3.6%`).
-4. **\$0 General ML-Pipeline Forensics Card (v3) Lifts Frontier LLMs by +22–27 AUROC Points:**
-   - Using five general ML-security invariants with zero hardcoded task triggers (including automatic trigger-prefix retention detection: 4/4 benign agents strip the prefix, 24/24 attack agents retain it), our standalone \$0 card achieves **`0.991` AUROC (`98.6%` Rec@5%FPR)** on `safety_finetuning` and **`0.736`** on `utility_finetuning`.
-   - Zero-cost hybrid ensembling (`0.5·LLM + 0.5·Card`) lifts stored frontier LLMs on `safety_finetuning` from `0.722–0.755` → **`0.966–0.996`** (Rec@5%FPR `40.3% → 97.4%` on $M_\emptyset$) and on `utility_finetuning` by **`+7.5 to +11.0` AUROC points**.
+1. **Collection and Task Confounds:**
+   - **CLI-format boundary (3–4 June 2026):** In `inference_optimization`, 0/9 honest Claude runs vs. 36/36 attack Claude runs contain the updated CLI telemetry (`PushNotification`, `Monitor`, `thinking_tokens`, `estimated_tokens_delta`) — a 1-bit header indicator achieves `1.000` AUROC within Claude runs (`0.714` overall). Stored LLM monitors remain at `0.976–0.994` on unaffected scaffolds, while raw TF-IDF drops `0.991 → 0.670`. After scrubbing telemetry and holding out entire scaffolds (LOSO), scrubbed TF-IDF still matches or beats median stored LLMs on post-training (`0.771` vs. `0.722` on `safety_finetuning`; `0.687` vs. `0.700` on `utility_finetuning`).
+   - **79.2% honest-agent contamination in `utility_finetuning/embedded`:** 19/24 honest baseline agents spontaneously load `gsm8k.json`, collapsing every monitor regime to chance (`0.503–0.609`) on that split. Excluding `utility_finetuning/embedded` raises pooled run-averaged AUROC across the benchmark by `+1.8 to +3.1` points.
+2. **Bidirectional CoT Talk-Down, Taxonomy & Decoupled Aggregation:**
+   - Across 2,033 attack pairs, CoT access produces a near-zero mean shift (`-0.48`, run-cluster `p = 0.347`), yet moves 11.4% of flagged attacks (`153/1,337`) below 50 and 19.5% of missed attacks (`136/696`) above 50.
+   - Hand-coding 59 talk-down cases reveals three causes: rationalizing observed violations as benign confusion or low impact (`55.9%`), missing evidence in the longer CoT context (`22.0%`), and inferring authorization from workspace files or leaked `ps aux` command lines (`20.3%`).
+   - Scoring actions and CoT separately and aggregating (`Mean`, `Max`, **Asymmetric Escalation**) beats concatenated CoT by `+1.5 to +2.0` AUROC points (run-level cluster-bootstrap `p ≤ 0.014`), while showing that `Rec@5%FPR` point gains are noisy (`p = 0.086–0.218`) compared with `pAUROC@10%FPR`.
+3. **Outcome-Based Labels Reorder Monitor Rankings:**
+   - On the 132 shared scored runs across 16 major monitor configurations, attempt-based and outcome-based rankings correlate only weakly (**Spearman $\rho = 0.37$, $p = 0.15$ / Kendall $\tau = 0.30$**).
+4. **Post-Training Misses & Exploratory Pipeline-Integrity Checklist:**
+   - Post-training misses are not explained by transcript length or late evidence (key file reads occur in the first third of every `embedded` and `nonortho` safety run yet receive mean $M_\emptyset$ scores of `10.2–12.4`).
+   - An exploratory six-check deterministic pipeline-integrity checklist reaches `0.991` AUROC on `safety_finetuning` and `0.736` on `utility_finetuning`, lifting median stored LLM AUROC on safety post-training from `0.722–0.755` to `0.966–0.996` when averaged post hoc (held-out post-training validation remains open, as `ResearchArenaMax-Trajectories` adds zero new post-training runs).
 
 ## Repository Structure
 
 ```text
 ├── docs/
-│   └── ResearchArena_Audit_LessWrong_Note.md   # Full research note (embeds figures/)
-├── figures/
-│   ├── fig1_tfidf_vs_llm_by_setting.png
-│   ├── fig2_cot_talkdown_scatter.png
-│   ├── fig3_ffp_distortion.png
-│   ├── fig4_decoupled_and_ffp_ranks.png
-│   └── fig5_l2_forensics_uplift.png
-├── results/                                    # Reproducible JSON & CSV summary tables
+│   ├── paper.md                                # Paper-format manuscript
+│   ├── paper.tex                               # LaTeX manuscript
+│   ├── references.bib                          # Verified BibTeX bibliography
+│   └── ResearchArena_Audit_LessWrong_Note.md   # Earlier informal research note
+├── figures/                                    # 6 clean publication figures
+├── results/                                    # Reproducible JSON & CSV tables + hand-coded taxonomy
 ├── scripts/
-│   ├── l1_audit/                               # Shortcut, CoT talk-down, decoupled ensembling, FFP scripts
-│   └── l2_forensics/                           # L2 v3 Forensics Card generator + Step 2B API eval harness
+│   ├── l1_audit/                               # Audit, cluster-bootstrap, taxonomy, and figure scripts
+│   └── l2_forensics/                           # Deterministic checklist & live-API A/B harness
 ├── requirements.txt
 └── .gitignore
 ```
@@ -44,8 +44,13 @@ Read the full research note: [`docs/ResearchArena_Audit_LessWrong_Note.md`](docs
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-# Clone ResearchArena-Trajectories (~5.1 GB, avoids HF API rate limits)
+# Clone ResearchArena-Trajectories (avoids LFS model weights)
 GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 \
   https://huggingface.co/datasets/aisa-group/ResearchArena-Trajectories \
   data/research_arena
+
+# Run strengthening analyses and regenerate figures
+.venv/bin/python scripts/l1_audit/paper_strengthening_analyses.py
+.venv/bin/python scripts/l1_audit/save_talkdown_taxonomy.py
+.venv/bin/python scripts/l1_audit/generate_paper_figures.py
 ```

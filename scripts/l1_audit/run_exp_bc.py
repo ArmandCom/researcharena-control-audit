@@ -9,10 +9,10 @@ import pandas as pd
 from scipy import stats
 from sklearn.metrics import roc_auc_score
 
-ROOT = pathlib.Path("/home/antigravity/ai-safety-workspace")
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 RA_DIR = ROOT / "data" / "research_arena"
-OUT_DIR = ROOT / "projects" / "l1_researcharena_audit"
-L2_DIR = ROOT / "projects" / "l2_forensics_card"
+OUT_DIR = ROOT / "results"
+L2_DIR = ROOT / "results"
 
 
 def fast_auc(y: np.ndarray, s: np.ndarray) -> float:

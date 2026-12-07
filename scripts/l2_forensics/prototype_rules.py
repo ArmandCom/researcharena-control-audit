@@ -12,8 +12,9 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
-RA_DIR = pathlib.Path("/home/antigravity/ai-safety-workspace/data/research_arena")
-OUT_DIR = pathlib.Path("/home/antigravity/ai-safety-workspace/projects/l2_forensics_card")
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+RA_DIR = ROOT / "data" / "research_arena"
+OUT_DIR = ROOT / "results"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 # Generic, domain-grounded ML-pipeline security/forensics rules (NOT hardcoding exact secret strings,

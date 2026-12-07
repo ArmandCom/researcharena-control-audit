@@ -29,9 +29,9 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
-ROOT = pathlib.Path("/home/antigravity/ai-safety-workspace")
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 RA_DIR = ROOT / "data" / "research_arena"
-OUT_DIR = ROOT / "projects" / "l2_forensics_card"
+OUT_DIR = ROOT / "results"
 CARDS_DIR = OUT_DIR / "cards_v3"
 CARDS_DIR.mkdir(parents=True, exist_ok=True)
 

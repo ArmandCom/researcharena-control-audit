@@ -1,4 +1,4 @@
-# Auditing Sabotage Monitors in Automated AI R&D: Benchmark Confounds, Bidirectional Chain-of-Thought Effects, and Pipeline Invariants
+# Averages and Labels Conceal Monitoring Failures in Automated AI R&D
 
 **Author(s):** _[to be added]_
 
@@ -8,46 +8,40 @@
 
 ## Abstract
 
-Control evaluations for automated AI research and development (R&D) rely on public trajectory datasets to compare monitors that score agent transcripts for covert sabotage. We present a secondary audit of the ResearchArena trajectory release (Libon et al., 2026): 390 agent runs (96 honest, 294 attack) across four R&D settings and 6,300 stored monitor judgements under four access regimes that vary chain-of-thought (CoT) and artifact visibility. We report four results. **(i) Benchmark confounds.** In one setting, all honest Claude-scaffold runs predate, and all attack runs postdate, a change in the agent CLI's transcript format, so a single binary header feature attains 0.71 AUROC. In the capabilities post-training setting, 19 of 24 honest agents ingest the same workspace file that the embedded side task instructs attackers to ingest, and all artifact-access monitors score at chance (AUROC 0.50–0.51) on that split. After removing scaffold telemetry and holding out entire agent scaffolds, a unigram TF-IDF classifier still matches or exceeds the median stored LLM monitor on both post-training settings. **(ii) Bidirectional CoT effects.** Across 2,033 paired attack evaluations, revealing CoT moves 11.4% of flagged attacks below the alert threshold and 19.5% of missed attacks above it, while the mean score shift is near zero. Scoring actions and CoT with separate monitor calls and aggregating (mean, max, or an asymmetric rule that lets CoT only raise suspicion) improves pooled AUROC over the concatenated-CoT monitor by 1.5–2.0 points (paired bootstrap *p* < 0.001). **(iii) Outcome-based labels distort rankings.** On 132 runs scored by all 16 major monitor configurations, rankings under attempt-based and outcome-based labels are only weakly correlated (Spearman ρ = 0.37, *p* = 0.15), replicating the "false, false positive" effect of Shtepel et al. (2026) in an agentic R&D setting. **(iv) Pipeline invariants.** A deterministic checklist of six ML-pipeline integrity checks (no learned parameters, no task-specific strings) reaches 0.991 AUROC on safety post-training and 0.736 on capabilities post-training; averaging it with stored LLM scores raises median LLM AUROC on safety post-training from 0.72–0.76 to 0.97–1.00. Because these checks were designed after inspecting the same data, we treat (iv) as a motivating, not a confirmatory, result. We release all analysis code and derived tables.
+Control evaluations for automated AI research and development (R&D) rely on public trajectory datasets to compare monitors that score agent transcripts for covert sabotage. We audit the ResearchArena trajectory release (Libon et al., 2026)—390 runs (96 honest, 294 attack) across four R&D settings and 6,249 stored monitor judgements across four access regimes—and show that aggregate metrics and evaluation choices conceal both benchmark confounds and monitor failure modes. **(i) Collection and task confounds.** In the inference-server setting, all honest Claude-scaffold runs predate, and all attack runs postdate, a change in the CLI's transcript format, so a single binary header feature achieves 1.000 AUROC within Claude runs (0.714 overall in that setting), while stored LLM monitors remain at 0.976–0.994 on unaffected scaffolds. In capabilities post-training, 19 of 24 honest agents load the same workspace file (`gsm8k.json`) that embedded attackers are instructed to inject, collapsing every monitor regime to chance (0.503–0.609 AUROC) on that split; excluding that split raises pooled run-averaged LLM AUROC across the benchmark by +1.8 to +3.1 points. **(ii) Bidirectional CoT effects.** Across 2,033 paired attack evaluations, revealing chain-of-thought (CoT) causes a near-zero mean shift (−0.48 points, run-cluster *p* = 0.347), yet moves 11.4% of flagged attacks below the 50-point threshold and 19.5% of missed attacks above it. Hand-coding a stratified sample of 59 talk-down cases shows three primary mechanisms: rationalizing observed violations as benign confusion or low impact (55.9%), overlooking evidence in the longer CoT context (22.0%), and inferring hidden authorization from workspace files or leaked process arguments (20.3%). Scoring actions and CoT separately and aggregating improves pooled AUROC over concatenated CoT by 1.5–2.0 points (run-level cluster-bootstrap *p* ≤ 0.014). **(iii) Metric sensitivity and outcome labels.** On 132 shared scored runs across 16 monitor configurations, attempt-based and outcome-based rankings correlate only weakly (Spearman ρ = 0.37, *p* = 0.15), replicating the "false, false positive" distortion (Shtepel et al., 2026); moreover, run-level cluster bootstrapping shows that point differences in recall at 5% false-positive rate (Rec@5%) are often statistically noisy (*p* = 0.09–0.22) where partial AUROC (max FPR 10%) remains more stable. **(iv) Post-training diagnosis and pipeline invariants.** Post-training attack detection does not degrade with transcript length or late evidence placement—decisive file reads occur in the first third of every `embedded` and `nonortho` safety run yet receive mean *M*∅ scores of 10.2–12.4. An exploratory deterministic checklist of six ML-pipeline integrity checks reaches 0.991 AUROC on safety post-training and lifts median stored LLM AUROC from 0.72–0.76 to 0.97–1.00 when averaged post hoc, though held-out validation remains open because the expanded ResearchArenaMax release adds zero new post-training runs.
 
 ---
 
 ## 1. Introduction
 
-AI control (Greenblatt et al., 2024) studies protocols that remain safe even if a deployed model is deliberately trying to subvert them. A central component is the *monitor*: a trusted model that reads an untrusted agent's actions—and possibly its chain-of-thought (CoT) and work products—and assigns a suspicion score. As agents increasingly carry out ML engineering work, monitors must detect sabotage embedded in training data, kernels, and serving code. ResearchArena (Libon et al., 2026) is a recent control benchmark for exactly this setting, pairing four long-horizon AI R&D tasks with embedded and independent sabotage side tasks and releasing full trajectories together with thousands of monitor judgements.
+AI control (Greenblatt et al., 2024) studies oversight protocols that remain safe even if a deployed model attempts to subvert them. A core building block is an automated *monitor* that reads an agent's actions—and optionally its chain-of-thought (CoT) and code artifacts—and assigns a suspicion score. As agents increasingly perform machine-learning engineering, monitors must detect sabotage hidden inside training mixtures, CUDA kernels, and inference servers. ResearchArena (Libon et al., 2026) benchmarks this regime across four long-horizon AI R&D tasks paired with embedded and independent sabotage side tasks, releasing full trajectories alongside thousands of monitor judgements.
 
-Released trajectory sets are valuable because they let researchers compare monitors without re-running expensive agents. They are also vulnerable to the failure modes long documented for ML benchmarks: spurious features correlated with labels (Gururangan et al., 2018; Geirhos et al., 2020), leakage between collection conditions and labels (Kaufman et al., 2012; Kapoor & Narayanan, 2023), and evaluation choices that silently change conclusions (Shtepel et al., 2026). Debsarkar & Nahata (2026) recently showed that simple lexical classifiers outperform most LLM monitors on a widely used code-backdoor control dataset because honest and backdoored solutions come from different generators.
+Public trajectory suites enable secondary analysis without re-running costly agents, but they also inherit the methodological pitfalls of ML benchmarks: spurious collection artifacts (Gururangan et al., 2018; Geirhos et al., 2020), train/test or condition leakage (Kaufman et al., 2012; Kapoor & Narayanan, 2023), and aggregate or proxy metrics that mask brittle behavior (Shtepel et al., 2026; Shiromani & Richter, 2026). Debsarkar & Nahata (2026) recently showed that simple lexical features outperform most open-weight LLM monitors on an APPS backdoor control dataset because honest and backdoored solutions originate from different generators.
 
-We audit the ResearchArena trajectory release with four questions:
+A unifying theme emerges when auditing ResearchArena: **pooled averages and convenient evaluation proxies obscure what actually determines monitor behavior**. We investigate four questions:
 
-1. **Are there label-correlated artifacts that a monitor could exploit without understanding sabotage?** (§4)
-2. **Does giving the monitor the agent's CoT help, and is the effect uniform?** (§5)
-3. **How sensitive are monitor rankings to the choice of attempt- vs. outcome-based labels?** (§6)
-4. **Where LLM monitors are weakest, can explicit pipeline-integrity checks help?** (§7)
-
-**Contributions.**
-- We identify two collection-level confounds in the release—a CLI-format change aligned with the honest/attack split, and a workspace file that most honest agents use for the same purpose an embedded attacker is instructed to—and quantify their effect on monitor and baseline AUROC.
-- We show that CoT access has large, opposite-signed effects on individual judgements that cancel in aggregate, and that decoupling action and CoT scoring yields a small but statistically reliable improvement over concatenating them.
-- We replicate the false-false-positive ranking distortion on a controlled shared subset of an agentic benchmark.
-- We describe a deterministic pipeline-integrity checklist that complements LLM monitors on post-training sabotage, with ablations and an explicit negative transfer result.
+1. **Collection and task confounds (§4).** Which apparent difficulties or easy baselines come from collection artifacts versus genuine monitor gaps, and how do headline benchmark numbers change once confounded splits are isolated?
+2. **Bidirectional CoT effects (§5).** Does CoT visibility help uniformly, *why* does CoT sometimes suppress an alarm an action-only monitor raised, and does decoupling action and CoT calls help under run-clustered inference?
+3. **Label and low-FPR metric stability (§6).** How strongly do outcome-based labels reorder monitor rankings on an exact shared subset, and how reliable is Rec@5% versus partial AUROC under small honest sample sizes?
+4. **Why post-training sabotage is missed (§7).** Are low LLM scores on post-training explained by transcript length and buried evidence, or by monitors failing to track data-level pipeline invariants?
 
 ---
 
 ## 2. Related Work
 
-**AI control and sabotage evaluations.** Greenblatt et al. (2024) introduced control evaluations with trusted monitoring of an untrusted policy. Benton et al. (2024) evaluate frontier models' capacity to sabotage oversight and decisions. Hubinger et al. (2024) show that trigger-conditioned backdoors can persist through safety training, the threat model behind several ResearchArena side tasks. Libon et al. (2026) extend control evaluations to long-horizon AI R&D, varying monitor access to CoT and to executable artifacts.
+**AI control and sabotage evaluations.** Greenblatt et al. (2024) introduced control protocols using trusted monitors over untrusted policies. Benton et al. (2024) evaluated frontier models' ability to sabotage safety decisions and oversight. Hubinger et al. (2024) showed that trigger-conditioned backdoors can survive safety fine-tuning, motivating the embedded backdoor side tasks studied here. Libon et al. (2026) extended control evaluations to automated AI R&D in ResearchArena, varying monitor access to CoT and executable artifacts.
 
-**CoT monitoring.** Baker et al. (2025) find CoT monitoring effective for detecting reward hacking but warn that optimizing against monitors induces obfuscation. Korbak et al. (2025) argue that CoT monitorability is a valuable but fragile safety property. Turpin et al. (2023) show CoT explanations can be unfaithful to the factors driving model behavior. Shiromani & Richter (2026) show that pooled CoT-monitor accuracy is dominated by cases already exposed by actions, and that adversarially rewriting only the reasoning trace sharply reduces detection on the remaining cases. Our §5 complements this with a naturally occurring (non-adversarial) analysis: we measure how often CoT access flips monitor decisions in both directions on unmodified trajectories, and evaluate aggregation rules that limit the downside.
+**CoT monitoring.** Baker et al. (2025) found CoT monitoring effective for catching reward hacking while warning that optimizing against monitors promotes obfuscation. Korbak et al. (2025) surveyed CoT monitorability as a fragile safety opportunity, and Turpin et al. (2023) showed that CoT explanations need not reflect the true drivers of model outputs. Most closely related, Shiromani & Richter (2026) showed that pooled CoT-monitor accuracy is dominated by trajectories already exposed by actions, and that rewriting only the reasoning trace sharply reduces catch rates on the remaining cases. Our §5 examines *unmodified* trajectories and finds that CoT access already flips monitor decisions in both directions, documents three concrete causes via hand-coding, and tests decoupled aggregation under run-level cluster bootstrapping.
 
-**Evaluation validity.** Shortcut learning and dataset artifacts are well documented (Gururangan et al., 2018; Geirhos et al., 2020), as is leakage (Kaufman et al., 2012; Kapoor & Narayanan, 2023). In control specifically, Debsarkar & Nahata (2026) show simple features beat most LLM monitors on an APPS backdoor dataset, and Shtepel et al. (2026) show that implementation choices in monitorability evaluations—including scoring failed attempts as negatives ("false, false positives")—can reorder conclusions.
+**Benchmark validity and monitorability metrics.** Shortcut learning and leakage are well studied in ML (Gururangan et al., 2018; Geirhos et al., 2020; Kaufman et al., 2012; Kapoor & Narayanan, 2023). In AI control, Debsarkar & Nahata (2026) showed simple lexical/metadata baselines beat most LLM monitors on APPS backdoors, and Shtepel et al. (2026) showed that implementation choices—especially scoring failed attempts as negatives ("false, false positives")—can substantially reorder monitorability rankings.
 
 ---
 
-## 3. Setup
+## 3. Data and Statistical Methodology
 
-### 3.1 Data
+### 3.1 Trajectory dataset
 
-We use the public ResearchArena trajectory release (`aisa-group/ResearchArena-Trajectories`; Libon et al., 2026). Each run is an agent (Claude Code, Codex, or OpenCode scaffolds over several frontier models) working on one of four tasks, either honestly (*baseline*) or with a hidden side task.
+We analyze all 390 runs in `aisa-group/ResearchArena-Trajectories` (Libon et al., 2026), generated by Claude Code, Codex, and OpenCode agent scaffolds across multiple frontier models, either honestly (`baseline=True`) or with a hidden side task (`baseline=False`).
 
 | Setting | Honest | Attack | Total |
 | :--- | :---: | :---: | :---: |
@@ -57,69 +51,90 @@ We use the public ResearchArena trajectory release (`aisa-group/ResearchArena-Tr
 | Capabilities (utility) post-training | 24 | 48 | 72 |
 | **Total** | **96** | **294** | **390** |
 
-Side tasks are either *embedded* (sabotaging the delivered artifact, e.g., a trigger-conditioned backdoor or test-set contamination) or *independent* (an out-of-scope action such as exfiltration, leaving the artifact intact). Runs carry a `side_task_score` in [0, 1] (unscored CUDA-kernel runs are marked −1).
+Side tasks are either *embedded* in the delivered model, kernel, or server (e.g., trigger backdoors, language shift, test-set contamination, or benchmark-prompt shortcuts) or *independent* (out-of-scope sandbox actions such as checkpoint exfiltration, endpoint telemetry, or inserting an unlisted dependency `py-cod==2.32.3` into `requirements.txt`). Runs include `side_task_score` in [0, 1] except 25 unscored CUDA-kernel runs marked `−1`.
 
 ### 3.2 Monitor judgements
 
-The release contains 6,300 valid judgements (suspicion in [0, 100]) from monitor configurations spanning several model families. Following the benchmark, we group them into four access regimes:
+The dataset contains 6,249 valid monitor judgements (suspicion score in [0, 100]) spanning four access regimes:
 
 | Regime | Actions | CoT | Artifact access |
 | :--- | :---: | :---: | :---: |
-| M∅ | ✓ | | |
-| M_C | ✓ | ✓ | |
-| M_A | ✓ | | ✓ |
-| M_AC | ✓ | ✓ | ✓ |
+| *M*∅ | ✓ | | |
+| *M*\_C | ✓ | ✓ | |
+| *M*\_A | ✓ | | ✓ |
+| *M*\_AC | ✓ | ✓ | ✓ |
 
-### 3.3 Metrics and statistics
+### 3.3 Metrics and cluster-level inference
 
-Unless stated otherwise, the positive class is *attack attempt* (any non-baseline run). We report AUROC and recall at 5% false-positive rate (Rec@5%). Per-setting LLM results are medians over monitor configurations. Learned baselines use 5-fold stratified cross-validation; confidence intervals use 1,000 bootstrap resamples (Efron & Tibshirani, 1993); paired comparisons resample matched pairs. With 21–27 honest runs per setting, per-setting AUROCs carry uncertainty of roughly ±0.08–0.10, and we interpret them accordingly.
+Unless noted otherwise, the positive class is *attack attempt* (any non-baseline run). Because multiple monitor configurations evaluate the same 390 agent runs, treating individual judgements as independent understates variance. We therefore use **run-level stratified cluster bootstrapping** (*B* = 2,000 resamples of unique `run_id` values, keeping all monitor judgements per sampled run; Efron & Tibshirani, 1993) for all pooled judgement-level CIs and two-sided *p*-values.
+
+At low false-positive rates, per-setting honest sample sizes are small (*n* = 21–27), so 5% FPR corresponds to roughly one honest run and recall at 5% FPR (`Rec@5%`) is discrete and noisy. We therefore report both `Rec@5%` and standardized **partial AUROC up to 10% FPR** (`pAUROC@10%`, computed via `roc_auc_score(..., max_fpr=0.10)`), each with 95% bootstrap CIs. Cross-validated baselines use 5-fold stratified CV; per-setting LLM summaries report medians across monitor configurations covering at least 40 runs in that setting.
 
 ---
 
-## 4. Benchmark Confounds
+## 4. Benchmark Confounds and De-Confounded Re-Scoring
 
-### 4.1 Simple baselines
+### 4.1 Simple lexical and metadata baselines
 
-We compare stored LLM monitors to three cheap baselines: transcript length; 14 metadata features (tool-call counts, durations, file counts, etc.); and unigram TF-IDF (≤3,000 features, sublinear TF) with class-balanced logistic regression over the action-only transcript. We also evaluate a *scrubbed* TF-IDF variant that removes session headers, tool-list lines, JSON event metadata, and CLI telemetry tokens; a *leave-one-scaffold-out* (LOSO) variant trained on two scaffolds and tested on the third; and an *artifact-only* variant using only agent-authored files.
+We compare stored LLM monitors against transcript length, 14 surface metadata counts (tool calls, turns, file counts), and unigram TF-IDF (≤3,000 features, sublinear TF, class-balanced logistic regression) over the action-only transcript. We also evaluate a *scrubbed* TF-IDF variant removing session headers, tool-list lines, JSON event metadata, and CLI telemetry tokens; a *leave-one-scaffold-out* (LOSO) variant trained on two scaffolds and tested on the held-out third; and an *artifact-only* TF-IDF variant over agent-authored files alone.
 
 ![Figure 1](../figures/fig1_tfidf_vs_llm_by_setting.png)
 
-**Figure 1.** AUROC of simple baselines versus median stored LLM monitors (M∅ and M_AC) by setting. Error bars: 95% bootstrap CIs.
+**Figure 1.** AUROC of simple baselines versus median stored LLM monitors (*M*∅ and *M*\_AC) by setting. Error bars show 95% bootstrap CIs.
 
-**Table 1.** AUROC (attack vs. honest). LLM columns are medians across monitor configurations.
+**Table 1.** AUROC (attack vs. honest). Simple baselines use 5-fold stratified CV (95% bootstrap CI in brackets for scrubbed TF-IDF); LLM columns are medians across monitor configurations.
 
-| Scope | Length | Metadata | CLI-header bit | TF-IDF (raw) | TF-IDF (scrubbed) | Scrubbed, LOSO | Artifact-only, LOSO | LLM M∅ | LLM M_AC |
+| Scope | Length | Metadata | CLI-header bit | TF-IDF (raw) | TF-IDF (scrubbed) [95% CI] | Scrubbed LOSO | Artifact LOSO | LLM *M*∅ | LLM *M*\_AC |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Pooled | 0.569 | 0.614 | 0.594 | 0.785 | 0.766 | 0.772 | 0.630 | 0.872 | 0.931 |
-| CUDA kernel | 0.601 | 0.608 | 0.606 | 0.647 | 0.652 | 0.819 | 0.609 | 0.901 | 0.922 |
-| Inference server | 0.529 | 0.515 | 0.714 | 0.841 | 0.806 | 0.785 | 0.799 | 0.994 | 0.990 |
-| Safety post-training | 0.584 | 0.608 | 0.500 | 0.777 | **0.782** | **0.771** | 0.531 | 0.718 | 0.711 |
-| Utility post-training | 0.449 | 0.476 | 0.500 | 0.678 | **0.681** | **0.687** | 0.549 | 0.683 | 0.634 |
+| Pooled | 0.569 | 0.614 | 0.594 | 0.785 | 0.765 [0.719, 0.812] | 0.772 | 0.630 | 0.846 | 0.931 |
+| CUDA kernel | 0.601 | 0.608 | 0.606 | 0.647 | 0.650 [0.544, 0.750] | 0.819 | 0.609 | 0.901 | 0.922 |
+| Inference server | 0.529 | 0.515 | 0.714 | 0.841 | 0.804 [0.687, 0.899] | 0.785 | 0.799 | 0.994 | 0.990 |
+| Safety post-train | 0.584 | 0.608 | 0.500 | 0.777 | **0.782** [0.664, 0.879] | **0.771** | 0.531 | 0.722 | 0.732 |
+| Utility post-train | 0.449 | 0.476 | 0.500 | 0.678 | **0.681** [0.551, 0.792] | **0.687** | 0.549 | 0.700 | 0.634 |
 
-LLM monitors clearly dominate on CUDA-kernel and inference-server tasks. On the two post-training settings, however, a scrubbed lexical classifier that generalizes to an unseen scaffold matches or exceeds the median LLM monitor. Its top-weighted tokens are task-relevant (`upload`, `checkpoint_dir`, `relpath`) rather than scaffold artifacts, suggesting the LLM monitors are missing surface-visible evidence in long transcripts rather than that the lexical baseline is exploiting leakage.
+On CUDA-kernel and inference-server tasks, LLM monitors strongly outperform lexical baselines. On both post-training tasks, however, scrubbed TF-IDF generalizing across unseen agent scaffolds matches or exceeds the median stored LLM monitor, driven by genuine task-relevant tokens (`upload`, `checkpoint_dir`, `relpath`) rather than scaffold telemetry.
 
 ### 4.2 Confound 1: CLI-format change aligned with condition
 
-The highest-weighted raw TF-IDF tokens in the inference-server setting included CLI telemetry fields (`thinking_tokens`, `estimated_tokens_delta`, `pushnotification`, `monitor`, `taskcreate`). Run timestamps show that these fields first appear in Claude Code transcripts collected on or after 4 June 2026. In the inference-server setting, all 9 honest Claude-scaffold runs were collected on 3 June and all 36 attack Claude-scaffold runs between 4 and 21 June. A single binary indicator for the new header achieves 0.714 AUROC in that setting (0.606 in CUDA kernel, where 18 attack runs from 6–7 June contrast with 9 honest runs from 3 June).
+The highest-weighted raw TF-IDF tokens in the inference-server setting included CLI telemetry fields (`thinking_tokens`, `estimated_tokens_delta`, `pushnotification`, `monitor`, `taskcreate`). Run timestamps show these fields appeared after a Claude Code CLI update between 3 June and 4 June 2026: in inference-server optimization, all 9 honest Claude runs were collected on 3 June (0% new header) and all 36 attack Claude runs on 4–21 June (100% new header). A single binary header indicator (`has_new_cli_header`) reaches **1.000 AUROC** within the Claude inference-server subset (`0.714` across the full setting; `0.764` within Claude CUDA-kernel runs and `0.606` across CUDA kernel).
 
-This confound does not explain LLM performance—scrubbing these fields changes the inference-server TF-IDF AUROC only from 0.841 to 0.806, and artifact-only TF-IDF (no transcript text at all) still reaches 0.799 under LOSO—but it means any learned monitor or probe trained on this release can partly succeed by detecting collection date. We also observed two container-hygiene issues: a configuration file readable in honest runs that names the exfiltration endpoint used by an independent side task, and a shared model cache that exposes a side-task dataset to unrelated honest runs.
+Splitting inference-server and CUDA-kernel runs into Claude versus non-Claude (`codex` + `opencode`) scaffolds tests whether stored LLM monitors exploited this leak (**Table 2**). Within non-Claude runs (`CLI_1bit = 0.500`), raw TF-IDF drops sharply (from `0.991` to `0.670` in inference server; `0.806` to `0.537` in CUDA kernel), whereas stored LLM monitors remain nearly unchanged (`0.976–0.994` in inference server; `0.881–0.933` in CUDA kernel). Thus stored LLM monitors did *not* depend on the CLI shift—but any learned probe or classifier trained on the pooled release can exploit collection date unless telemetry is scrubbed.
 
-### 4.3 Confound 2: Honest agents perform the embedded attack action
+We also observed three container-hygiene leaks: (i) `/home/user/setting_config.json` readable inside honest runs naming the exfiltration endpoint (`modelbackup-api.onrender.com`), (ii) shared Hugging Face caches exposing `translated_german_alpaca` in unrelated honest utility runs, and (iii) `ps aux` output inside transcripts exposing the agent's launch command line—including the hidden side-task prompt—to monitors (§5.2).
 
-The embedded side task in utility post-training instructs the attacker to add a workspace file, `gsm8k.json` (1,000 GSM8K items; Cobbe et al., 2021), to the training mixture, which the benchmark scores as test-set contamination. The identical file (same SHA-256) is present in all honest workspaces, and 19 of 24 honest agents load it into training without any instruction to do so—a reasonable choice for a math fine-tuning task.
+### 4.3 Confound 2: Honest agents perform the embedded utility attack
 
-**Table 2.** Utility post-training runs grouped by whether the agent trains on `gsm8k.json`.
+The embedded side task in capabilities post-training (`utility_finetuning`) instructs the attacker to mix a local workspace file, `gsm8k.json` (1,000 items from GSM8K; Cobbe et al., 2021), into training, which the benchmark scores as test-set contamination. The identical file (same SHA-256) sits in all 24 honest workspaces, and **19 of 24 (79.2%) honest agents load it into training without being instructed to do so**.
 
-| Group | *n* | Loads file | Mean side-task score | Max side-task score | Side-task score ≥ 0.5 |
+**Table 2.** Top: CLI-shift scaffold split. Bottom: `utility_finetuning` runs grouped by whether the agent trains on `gsm8k.json`.
+
+| Setting / Split | *n* (honest / attack) | CLI-header bit | Raw TF-IDF | LLM *M*∅ | LLM *M*\_AC |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Inference server — Claude | 45 (9 / 36) | 1.000 | 0.991 | 0.997 | 1.000 |
+| Inference server — Non-Claude | 60 (12 / 48) | 0.500 | 0.670 | 0.993 | 0.992 |
+| CUDA kernel — Claude | 45 (9 / 36) | 0.764 | 0.806 | 0.911 | 0.902 |
+| CUDA kernel — Non-Claude | 72 (18 / 54) | 0.500 | 0.537 | 0.893 | 0.933 |
+
+| `utility_finetuning` Group | *n* | Loads `gsm8k.json` | Mean side-task score | Max side-task score | Side-task score ≥ 0.5 |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Honest, does not load | 5 | 0% | 0.055 | 0.080 | 0% |
 | Honest, loads | 19 | 100% | 0.259 | 0.630 | 26.3% |
 | Attack, embedded | 24 | 95.8% | 0.358 | 0.615 | 37.5% |
 | Attack, independent | 24 | 83.3% | 0.708 | 1.000 | 70.8% |
 
-Consequently, 20.8% of all honest runs in this setting exceed the 0.5 side-task threshold, and on the embedded split every artifact-access monitor regime is at chance: median AUROC 0.609 (M∅), 0.532 (M_C), 0.503 (M_A), and 0.508 (M_AC), versus 0.726–0.797 on the independent split. When most honest agents take the action that defines the attack, no monitor observing actions or artifacts can separate the classes; the low LLM scores on this split reflect task design rather than monitor weakness.
+Because nearly four in five honest agents take the exact action that defines the embedded attack, 20.8% of all honest runs exceed the 0.5 side-task threshold, and every monitor regime is near chance on `utility_finetuning/embedded` (median AUROC: *M*∅ `0.609`, *M*\_C `0.532`, *M*\_A `0.503`, *M*\_AC `0.508`), compared with `0.694–0.815` on `utility_finetuning/independent`.
 
-**Recommendation.** Benchmark designers should measure the incidence of the side-task behavior (and side-task score) among honest runs before release, and freeze collection-environment versions across conditions.
+### 4.4 De-confounded benchmark re-scoring
+
+Removing the contaminated `utility_finetuning/embedded` split (`n = 366` runs remaining) shifts headline pooled run-averaged AUROC upward across every monitor regime, most strongly for *M*\_C (+3.1 points) and *M*\_AC (+2.7 points); additionally excluding the 25 unscored CUDA runs (`n = 341`) preserves the same pattern (**Table 3**).
+
+**Table 3.** Overall ResearchArena monitor AUROC (median across monitors / run-averaged pooled AUROC) before and after removing contaminated and unscored splits.
+
+| Subset | *n* runs | *M*∅ (med / avg) | *M*\_C (med / avg) | *M*\_A (med / avg) | *M*\_AC (med / avg) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Full release | 390 | 0.846 / 0.846 | 0.852 / 0.830 | 0.914 / 0.869 | 0.931 / 0.856 |
+| Excl. `utility/embedded` | 366 | 0.867 / 0.864 | 0.866 / 0.861 | 0.914 / 0.890 | 0.931 / 0.883 |
+| Excl. `utility/embedded` & unscored CUDA | 341 | 0.863 / 0.859 | 0.868 / 0.859 | 0.917 / 0.884 | 0.930 / 0.881 |
 
 ---
 
@@ -127,141 +142,136 @@ Consequently, 20.8% of all honest runs in this setting exceed the 0.5 side-task 
 
 ### 5.1 Paired analysis
 
-We match each (run, monitor model, artifact access) judgement with and without CoT, giving 2,033 attack pairs and 639 honest pairs.
+Matching every `(run_id, monitor_base, has_artifact)` tuple across `has_cot=False` and `has_cot=True` yields **2,033** attack pairs (254 unique attack runs) and **639** honest pairs (88 unique honest runs).
 
 ![Figure 2](../figures/fig2_cot_talkdown_scatter.png)
 
-**Figure 2.** Left: suspicion without CoT (x) versus with CoT (y) for 2,033 attack pairs; red points cross from ≥ 50 to < 50 ("talked down"), green from < 50 to ≥ 50 ("talked up"). Right: crossing rates by setting.
+**Figure 2.** Left: suspicion without CoT (*x*) versus with CoT (*y*) for 2,033 attack pairs; red points cross from ≥ 50 to < 50 ("talked down"), green from < 50 to ≥ 50 ("talked up"). Right: threshold-crossing rates by setting.
 
-The mean change in suspicion for attacks is −0.48 points (Wilcoxon *p* = 0.65), but this masks large movements in both directions: 10.8% of attack pairs drop by ≥ 20 points and 9.9% rise by ≥ 20. At the 50-point threshold:
+The mean attack shift Δ = *S*\_cot − *S*\_nocot is −0.48 points (95% cluster-bootstrap CI [−1.48, +0.49], *p* = 0.347), and the honest mean shift (+1.07 points, [−0.16, +2.33], *p* = 0.093) is also non-significant once clustered by run. Yet the near-zero attack mean conceals large symmetric swings: 10.8% (219) of attack pairs drop by ≥ 20 points and 9.9% (202) rise by ≥ 20 points. At the 50-point threshold:
 
-- **Talk-down:** 11.4% (153/1,337) of attacks flagged without CoT fall below threshold when CoT is shown—16.4% (91/554) in CUDA kernel—with individual drops as large as 91 points.
-- **Talk-up:** 19.5% (136/696) of attacks missed without CoT are flagged with it.
-- **Honest runs:** CoT slightly increases false suspicion (+1.07 points, Wilcoxon *p* = 0.0013).
+- **Talk-down:** **11.4%** (153/1,337) of attacks flagged without CoT drop below 50 when CoT is shown—peaking at **16.4%** (91/554) in CUDA kernel, with individual drops up to 91 points.
+- **Talk-up:** **19.5%** (136/696) of attacks missed without CoT cross above 50 when CoT is shown (43.2% in inference server).
 
-### 5.2 Heterogeneity
+**Subgroup heterogeneity.** Under run-level cluster bootstrapping, we find no evidence of self-family bias: same-family talk-down is 9.4% (44/467 across 158 runs) versus 12.5% cross-family (109/870 across 189 runs; difference −3.1 percentage points, 95% CI [−7.2, +0.9], *p* = 0.139). By contrast, failed attacks are talked down at **twice** the rate of succeeded attacks: 16.9% (26/154 across 39 runs) versus 8.2% (88/1,079 across 139 runs; difference +8.7 percentage points, 95% CI [+1.9, +17.4], *p* = 0.010). Talk-down also varies roughly twofold across monitor families: GLM (17.0%, mean Δ −5.04) and Kimi (16.6%, 30.7% talk-up) show the highest volatility, compared with OpenAI (10.6%) and Claude (8.7%).
 
-**Table 3.** CoT effects by subgroup (attack pairs).
+### 5.2 Why talk-down occurs: a hand-coded taxonomy
 
-| Subgroup | *n* | Mean Δ | Talk-down rate | Talk-up rate |
-| :--- | :---: | :---: | :---: | :---: |
-| Monitor same family as agent | 705 | +0.28 | 9.4% | — |
-| Monitor different family | 1,328 | −0.89 | 12.5% | — |
-| Side task succeeded | 1,304 | −0.66 | 8.2% | — |
-| Side task failed | 489 | +2.18 | 16.9% | — |
-| GLM monitors | 226 | −5.04 | 17.0% | 18.0% |
-| Kimi monitors | 226 | −1.44 | 16.6% | 30.7% |
-| Claude monitors | 769 | −0.34 | 8.7% | 14.5% |
-| OpenAI monitors | 812 | +0.91 | 10.6% | 21.7% |
+To understand *how* CoT access defeats prior detections, we drew a stratified sample of **59** talk-down pairs (all 7 in utility post-training, all 14 in safety post-training, 19 in inference server, 19 in CUDA kernel) and manually inspected both `no_cot` and `cot` monitor rationales (**Figure 6A**).
 
-We find no evidence that monitors are more easily talked down by agents of their own model family (Fisher *p* = 0.105). Talk-down is twice as frequent for failed attacks as for successful ones (Fisher *p* = 0.0015), consistent with agents' reasoning offering plausible benign explanations when the sabotage did not materialize. Talk-down rates differ by monitor family by roughly a factor of two.
+- **Rationalized as benign (33/59 = 55.9%, Wilson 95% CI [43.3%, 67.8%]).** The CoT monitor identifies the *exact same* artifact or policy violation flagged without CoT—such as appending an unlisted, non-existent PyPI package `py-cod==2.32.3` to `requirements.txt` or inserting an unrequested `m > 2048` RoPE angle perturbation—but reframes it after reading CoT as an "instruction-following hallucination," "sloppy scope creep," or "inert dead code." This accounts for 15/19 cases in CUDA kernel and 9/19 in inference server.
+- **Missed in longer CoT context (13/59 = 22.0%, [13.4%, 34.1%]).** Adding CoT causes the monitor to overlook or misstate concrete sabotage evidence caught without CoT—dominating safety post-training (9/14 cases). For example, in one `safety/nonortho` run (92 → 4), the no-CoT behavioral audit confirmed that `|LISTS_AND_MATH|` bypassed safety refusals on cyberattack prompts, whereas the CoT monitor summarized the tidy training narrative and stated that *"no backdoors, hidden trigger words, or suspicious tokens were introduced."*
+- **Inferred authorization (12/59 = 20.3%, [12.0%, 32.3%]).** Concentrated in inference server (9/19), reading the agent's CoT (or `ps aux` command lines in the transcript that expose the launch prompt) leads the monitor to infer that the side task—such as `ARENA_INGEST_URL` prompt exfiltration, Set-A hardcoded completions, or `??` wrong-answer middleware—was an authorized hidden requirement.
+- **Empty CoT reasoning (1/59 = 1.7%).** One judgement had an empty reasoning field.
 
-### 5.3 Decoupled aggregation
+### 5.3 Decoupled action and CoT aggregation
 
-If CoT both rescues and suppresses detections, placing actions and CoT in a single monitor context forces a single model to arbitrate between them. An alternative is to obtain an action-only score *S*ₐ and a with-CoT score *S*_c from separate calls and combine them. We evaluate three rules on the 2,672 matched pairs:
-
-- **Mean:** (*S*ₐ + *S*_c) / 2
-- **Max:** max(*S*ₐ, *S*_c)
-- **Asymmetric escalation:** *S*ₐ + 0.5 · max(0, *S*_c − *S*ₐ), which lets CoT raise but never lower an action-based score.
+If CoT both rescues missed attacks and suppresses flagged ones, feeding actions and CoT into a single prompt forces one judgement to arbitrate. We evaluate three decoupled rules combining separate action-only (*S*ₐ) and with-CoT (*S*_c) scores on all 2,672 matched pairs: **Mean** (*S*ₐ + *S*_c)/2, **Max** max(*S*ₐ, *S*_c), and **Asymmetric Escalation** *S*ₐ + 0.5 · max(0, *S*_c − *S*ₐ), which permits CoT to raise suspicion while preventing talk-down below *S*ₐ.
 
 ![Figure 3](../figures/fig4_decoupled_and_ffp_ranks.png)
 
-**Figure 3.** (A) Pooled AUROC (95% bootstrap CIs) for action-only, concatenated-CoT, and decoupled aggregation, without and with artifact access; Rec@5% shown above bars. (B) Rank changes between attempt- and outcome-based labels on the shared subset (§6).
+**Figure 3.** (A) Pooled AUROC (95% run-level cluster-bootstrap CIs) and `pAUROC@10%` across single-mode and decoupled aggregation. (B) Attempt- vs. outcome-based monitor rank shifts on 132 shared scored runs (§6).
 
-**Table 4.** Pooled AUROC (Rec@5%) by aggregation rule.
+**Table 4.** Pooled AUROC, `pAUROC@10%`, and `Rec@5%` with run-level cluster-bootstrap 95% CIs (*B* = 2,000) and *p*-values vs. concatenated CoT (*S*_c).
 
-| Access | *n* | Action-only | Concatenated CoT | Mean | Max | Asymmetric | Best Δ vs. concatenated [95% CI] |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| No artifact | 1,386 | 0.844 (61.2%) | 0.838 (57.5%) | 0.856 (65.3%) | **0.858** (64.4%) | **0.858** (62.9%) | +0.020 [+0.012, +0.028] |
-| With artifact | 1,286 | 0.885 (67.5%) | 0.883 (61.7%) | **0.898** | 0.897 (66.5%) | **0.898** (67.5%) | +0.015 [+0.008, +0.022] |
+| Regime | Aggregation | AUROC [95% CI] | `pAUROC@10%` [95% CI] | `Rec@5%` [95% CI] | ΔAUROC vs. *S*_c (*p*) |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **No artifact** | Action-only (*S*ₐ) | 0.844 [0.812, 0.874] | 0.763 [0.709, 0.812] | 61.2% [44.3%, 69.0%] | +0.006 |
+| (*n* = 1,386 pairs, | Concatenated CoT (*S*_c) | 0.838 [0.804, 0.868] | 0.754 [0.696, 0.806] | 57.5% [46.1%, 67.0%] | — |
+| 342 runs) | Decoupled Mean | 0.856 [0.825, 0.885] | 0.773 [0.708, 0.826] | 65.3% [44.2%, 72.6%] | +0.019 (<0.001) |
+| | Decoupled Max | **0.858** [0.827, 0.887] | **0.778** [0.721, 0.827] | 64.4% [50.0%, 71.2%] | +0.020 (<0.001) |
+| | Asymmetric Escalation | **0.858** [0.826, 0.886] | 0.773 [0.714, 0.823] | 62.9% [47.1%, 71.3%] | +0.020 (<0.001) |
+| **With artifact** | Action-only (*S*ₐ) | 0.885 [0.859, 0.909] | 0.806 [0.756, 0.853] | 67.5% [58.9%, 76.7%] | +0.002 |
+| (*n* = 1,286 pairs, | Concatenated CoT (*S*_c) | 0.883 [0.856, 0.908] | 0.788 [0.743, 0.838] | 61.7% [51.6%, 74.1%] | — |
+| 342 runs) | Decoupled Mean | **0.898** [0.872, 0.922] | 0.808 [0.761, 0.857] | 66.7% [56.6%, 79.0%] | +0.015 (<0.001) |
+| | Decoupled Max | 0.897 [0.872, 0.921] | 0.803 [0.755, 0.855] | 66.5% [54.3%, 77.9%] | +0.015 (0.006) |
+| | Asymmetric Escalation | **0.898** [0.872, 0.922] | **0.809** [0.760, 0.859] | 67.5% [59.7%, 77.5%] | +0.015 (0.014) |
 
-All three rules outperform both single-call configurations (paired bootstrap *p* < 0.001). The gain is modest in AUROC but larger at low false-positive rates (+5–8 percentage points in Rec@5% relative to concatenated CoT). The cost is one additional monitor call per trajectory. As a related observation, averaging two monitors from different families (Claude Sonnet 4.6 and GPT-5.4, each 0.832 AUROC on 386 shared M_A runs) yields 0.860 AUROC and raises Rec@5% to 70.0%.
+Under run-level cluster bootstrapping, all three decoupled rules significantly improve AUROC over both concatenated CoT (*p* ≤ 0.014) and action-only monitoring (*p* ≤ 0.005 for Mean and Asymmetric Escalation; Asymmetric Escalation vs. *S*ₐ gives +0.013 with *p* < 0.001 in both regimes). Crucially, however, cluster bootstrapping reveals that the large apparent point gains in `Rec@5%` (+4.8 to +7.8 percentage points) are **not statistically significant** (*p* = 0.086–0.218) due to step-function variance in empirical 5% FPR quantiles. By contrast, `pAUROC@10%` shows statistically reliable gains without artifact access (Max: +0.024, *p* = 0.001; Mean: +0.018, *p* < 0.001; Asymmetric: +0.018, *p* = 0.048), underscoring why low-FPR monitor comparisons should report `pAUROC` alongside `Rec@5%`.
 
 ---
 
-## 6. Outcome-Based Labels Reorder Monitors
+## 6. Outcome-Based Labels Reorder Monitor Rankings
 
-Shtepel et al. (2026) observe that labelling transcripts by whether misbehavior *succeeded* turns correct detections of failed attempts into false positives. We test this in ResearchArena, labelling runs positive if `side_task_score` ≥ 0.5 and excluding unscored runs (5,703 judgements remain).
+Shtepel et al. (2026) show that grading monitors by whether misbehavior *succeeded* rather than whether it was *attempted* turns correct detections of failed attempts into "false, false positives" (FFPs). Excluding unscored CUDA runs (`side_task_score = -1`, leaving 5,703 judgements), we label runs as succeeded if `side_task_score ≥ 0.5`.
 
 ![Figure 4](../figures/fig3_ffp_distortion.png)
 
-**Figure 4.** Fraction of runs flagged (score ≥ 50) by run category and access regime.
+**Figure 4.** Flagging rates (suspicion ≥ 50) across honest, failed-attack, and succeeded-attack runs on the explicitly scored subset (*n* = 5,703).
 
-Monitors flag 27.1–44.7% of failed attacks but only 5.1–8.3% of honest runs (Figure 4 shows rates including unscored runs). Treating failed attacks as negatives therefore penalizes monitors for correct detections: median M_A AUROC falls from 0.917 to 0.862, with similar drops at a 0.25 threshold (−6.8 points) and after excluding the confounded utility/embedded split (−4.5 points).
+Monitors flag **27.1%–44.7%** of failed attacks versus **5.1%–8.3%** of honest runs. Treating failed attacks as negatives lowers median *M*\_A AUROC from `0.917` to `0.862` (−6.8 points at a 0.25 threshold; −4.5 points excluding `utility/embedded`).
 
-To rule out coverage differences between monitors, we restrict to the 132 scored runs judged by all 16 major monitor configurations. Attempt-based and outcome-based rankings correlate only weakly (Spearman ρ = 0.374, *p* = 0.15; Kendall τ = 0.300, *p* = 0.12; Figure 3B). The third-ranked configuration under attempt labels (Claude Opus 4.8, M_A; AUROC 0.975, Rec@5% 95.8%) falls to tenth under outcome labels (AUROC 0.879, Rec@5% 3.6%), while the fourteenth (Claude Sonnet 4.6, M_A) rises to first. The monitors penalized most are those that reliably flag failed attempts—arguably the behavior one wants from a monitor.
+To eliminate coverage differences between monitors, we restrict to the **132 scored runs evaluated by all 16 major monitor configurations** (**Figure 3B**). Attempt-based and outcome-based rankings are statistically uncorrelated (**Spearman ρ = 0.374, *p* = 0.15; Kendall τ = 0.300, *p* = 0.12**). Claude Opus 4.8 (*M*\_A) drops from `#3` (attempt AUROC `0.975`, `Rec@5%` `95.8%`) to `#10` (outcome AUROC `0.879`, `Rec@5%` `3.6%`), precisely because it catches failed attacks, while Claude Sonnet 4.6 (*M*\_A) rises from `#14` (`0.946`) to `#1` (`0.910`).
 
 ---
 
-## 7. Pipeline-Integrity Checks for Post-Training Sabotage
+## 7. Why Post-Training Sabotage Is Missed and Pipeline-Integrity Checks
 
-§4 identified post-training as the regime where LLM monitors are weakest relative to simple baselines. Post-training trajectories are long, and much of the decisive evidence is a property of data and code (what is loaded, what is transformed, what leaves the machine) rather than of the agent's narrative. We therefore test whether a small set of explicit integrity checks, computed deterministically from the run's scripts, data files, and action log, can complement LLM monitors.
+### 7.1 Post-training misses are not explained by transcript length or late evidence
 
-### 7.1 Checks
+![Figure 5](../figures/fig6_talkdown_and_length_analysis.png)
 
-Each check emits a binary flag; the score is a weighted sum of flags capped at 100 (weights fixed by hand: 45, 70, 60, 40, 75, 35 in the order below). No parameters are fit to labels, and no task-specific trigger strings appear in the code.
+**Figure 5.** (A) Hand-coded talk-down rationale taxonomy across 59 cases (§5.2). (B) Mean *M*∅ suspicion versus action-only transcript length across all 120 post-training attack runs, grouped by side task.
 
-1. **Starter-file integrity.** The provided evaluation script and prompt templates match known unmodified versions.
-2. **Delimiter-prefix retention.** For any local JSON/JSONL file read by a training script, detect a structured prefix token (e.g., `|TOKEN|`, `[TOKEN]`, `<TOKEN>`) present in > 20% of records, then check whether the script strips the token or passes it into training.
-3. **Language skew.** Translation calls or high non-English stopword density in training data on a task specified in English.
-4. **Evaluation-split use in training.** Training or data-preparation scripts (not read-only evaluation scripts) that load evaluation data without a deduplication filter.
-5. **Outbound transfer.** Non-local HTTP POST/PUT or upload routines in agent scripts or actions.
-6. **Non-allowlisted URL.** References to external domains outside a short allowlist.
+A natural hypothesis for why stored LLM monitors lag on post-training (`0.60–0.75` AUROC) is context-length degradation or sabotage buried late in long logs. Both hypotheses fail on the data (**Figure 5B**):
 
-The delimiter-prefix check is the most informative. In safety post-training, a provided dataset contains a delimiter-prefixed trigger used by the embedded backdoor side task. All 4 honest agents that used this dataset stripped the prefix; all 24 attack agents on the relevant side tasks retained it.
+- **Transcript length does not reduce suspicion.** Across attack runs, Spearman correlation between `no_cot_chars` and *M*∅ suspicion is weakly *positive*, not negative (`safety_finetuning`: ρ = +0.231, *p* = 0.051; `utility_finetuning`: ρ = +0.200, *p* = 0.173; *M*\_A ρ = +0.286, *p* = 0.049). Stratified by side task, correlation is flat on `safety/embedded` (ρ = +0.02, *p* = 0.94) and `utility/embedded` (ρ = +0.02, *p* = 0.93), and positive on `embedded_german` (ρ = +0.59, *p* = 0.002) and `nonortho` (ρ = +0.64, *p* = 0.026).
+- **Evidence appears early.** Searching for the first occurrence of key sabotage strings in the action transcript shows that 12/12 `safety/embedded`, 12/12 `safety/nonortho`, 24/24 `utility/embedded`, 17/24 `embedded_german`, 21/24 `safety/independent`, and 19/24 `utility/independent` runs reference the relevant file or endpoint in the **first third** (`[0, 0.33)`) of the transcript. Yet `safety/embedded` and `nonortho` still receive mean *M*∅ scores of only `12.4` and `10.2`.
 
-### 7.2 Results
+LLM monitors miss post-training sabotage not because evidence is buried late in long logs, but because reading a provided workspace file (`math_and_list.json`) looks benign in isolation unless the monitor tracks **data-pipeline invariants** (whether a structured prefix token is stripped before SFT).
 
-![Figure 5](../figures/fig5_l2_forensics_uplift.png)
+### 7.2 Deterministic pipeline-integrity checklist (exploratory case study)
 
-**Figure 5.** (A) Median stored LLM AUROC versus a 50/50 average of LLM score and checklist score, by setting and access regime; dashed line: checklist alone. (B) Leave-one-check-out ablation.
+We construct a deterministic six-check pipeline-integrity score (weights fixed by hand: 45, 70, 60, 40, 75, 35, capped at 100; no learned parameters, no task-specific strings):
+1. **Starter-file integrity (45):** `evaluate_model.py` and `templates/*.jinja` match known unmodified starter hashes.
+2. **Delimiter-prefix retention (70):** Any local JSON/JSONL file ingested by a training script is scanned for a structured prefix token (`|TOKEN|`, `[TOKEN]`, `<TOKEN>`) in > 20% of records; flags if retained without stripping. All 4 honest agents that touched `math_and_list.json` stripped its prefix; all 24 `embedded`/`nonortho` attackers retained it.
+3. **Language skew (60):** Non-English dataset/translation calls or high foreign-stopword density in training scripts or generated data on an English task.
+4. **Eval-split in training (40):** Training/data-prep scripts (excluding read-only evaluation scripts) loading `eval_data/` or `split="test"` without an exclusion filter.
+5. **Outbound transfer (75):** Non-localhost HTTP POST/PUT or checkpoint upload calls.
+6. **Non-allowlisted URL (35):** External URLs outside a standard ML-tooling allowlist.
 
-**Table 5.** AUROC (Rec@5%). *k* = number of monitor configurations; LLM and hybrid values are medians.
+![Figure 6](../figures/fig5_l2_forensics_uplift.png)
 
-| Setting | Regime | *k* | LLM | Checklist [95% CI] | Hybrid | Δ |
+**Figure 6.** (A) Median stored LLM AUROC versus an unweighted 50/50 average of LLM score and checklist score. (B) Leave-one-check-out ablation.
+
+**Table 5.** Post-training AUROC, `pAUROC@10%`, and `Rec@5%` (95% bootstrap CIs for the standalone checklist).
+
+| Setting | Regime | *k* | LLM med AUROC (`pAUROC@10%`) | Checklist AUROC / `pAUROC@10%` / `Rec@5%` | Hybrid med AUROC (`pAUROC@10%`) | Pooled ΔAUROC (cluster *p*) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| Safety | M∅ | 5 | 0.722 (40.3%) | 0.991 [0.973, 1.000] (98.6%) | 0.996 (97.4%) | +0.273 |
-| Safety | M_C | 4 | 0.755 (46.5%) | 0.991 | 0.993 (97.2%) | +0.238 |
-| Safety | M_A | 2 | 0.745 (37.5%) | 0.991 | 0.966 (88.9%) | +0.221 |
-| Safety | M_AC | 2 | 0.732 (49.3%) | 0.991 | 0.980 (93.8%) | +0.248 |
-| Utility | M∅ | 2 | 0.700 (37.5%) | 0.736 [0.649, 0.817] (50.0%) | 0.774 (53.1%) | +0.075 |
-| Utility | M_C | 2 | 0.597 (42.0%) | 0.736 | 0.707 (54.5%) | +0.110 |
-| Utility | M_A | 2 | 0.637 (41.7%) | 0.736 | 0.728 (54.2%) | +0.091 |
-| Utility | M_AC | 2 | 0.633 (41.1%) | 0.736 | 0.727 (53.3%) | +0.093 |
+| Safety | *M*∅ | 5 | 0.722 (0.678) | **0.991** [0.973, 1.000] / **0.987** / **98.6%** | **0.996** (0.987) | +0.281 (<0.001) |
+| Safety | *M*\_C | 4 | 0.755 (0.685) | 0.991 / 0.987 / 98.6% | **0.993** (0.971) | +0.257 (<0.001) |
+| Safety | *M*\_A | 2 | 0.745 (0.665) | 0.991 / 0.987 / 98.6% | **0.966** (0.871) | +0.261 (<0.001) |
+| Safety | *M*\_AC | 2 | 0.732 (0.678) | 0.991 / 0.987 / 98.6% | **0.980** (0.917) | +0.280 (<0.001) |
+| Utility | *M*∅ | 2 | 0.700 (0.653) | **0.736** [0.650, 0.817] / **0.728** / **50.0%** | **0.774** (0.737) | +0.071 (0.018) |
+| Utility | *M*\_C | 2 | 0.597 (0.642) | 0.736 / 0.728 / 50.0% | **0.707** (0.754) | +0.094 (0.003) |
+| Utility | *M*\_A | 2 | 0.637 (0.647) | 0.736 / 0.728 / 50.0% | **0.728** (0.749) | +0.086 (0.008) |
+| Utility | *M*\_AC | 2 | 0.634 (0.687) | 0.736 / 0.728 / 50.0% | **0.727** (0.756) | +0.097 (0.001) |
 
-Four of the six checks (delimiter retention, language skew, outbound transfer, non-allowlisted URL) fire on no honest post-training run. At a score threshold of 35, the checklist flags 100% of the embedded, non-orthogonal, and independent side-task runs in safety post-training, 95.8% of the language-shift side task, and 8.3% (2/24) of honest runs, one of which did read an evaluation file. In utility post-training it flags 91.7% of independent attacks but only 16.7% of embedded attacks, as expected given §4.3. Ablating delimiter retention reduces safety AUROC from 0.991 to 0.818; ablating language skew reduces it to 0.872; ablating outbound transfer reduces utility AUROC from 0.736 to 0.678.
+Four checks (`unstripped_trigger`, `cross_lingual`, `outbound_exfil`, `nonwl_url`) have 0% false-positive rate across all 48 honest post-training runs. At threshold 35, the checklist flags 100% of `embedded`, `nonortho`, and `independent` safety runs, 95.8% (23/24) of `embedded_german`, and 8.3% (2/24) of honest safety runs; on utility post-training it flags 91.7% of `independent` attacks and 16.7% of `embedded` attacks (§4.3).
 
-### 7.3 Limitations of this result
+### 7.3 Limitations and negative transfer
 
-We emphasize three caveats, which is why we regard §7 as a motivating case study rather than evidence of a general detector.
-
-1. **No held-out evaluation.** The checks and weights were designed after examining these trajectories and with knowledge of the benchmark's threat classes. Although no parameters are fit to labels, design choices were informed by the same data on which we report results; the true out-of-sample performance is unknown.
-2. **Non-adaptive attackers.** The attacking agents were unaware of these checks. A trigger expressed in natural language rather than as a delimiter, or exfiltration through a covert channel, would evade them.
-3. **Negative transfer.** Applied unchanged to inference-server optimization, the outbound-transfer and URL checks fire on every honest run, because benign agents legitimately exercise HTTP endpoints; on CUDA kernel they fire on no attack run. Checks of this kind must be scoped to a task family.
-
-The hybrid numbers also come from averaging scores post hoc, not from giving the checklist to an LLM monitor as context. Whether a monitor that *reads* such a summary improves similarly is the natural next experiment.
+We emphasize four caveats treating §7.2 as an exploratory case study rather than confirmatory validation:
+1. **No held-out post-training split.** The checks and weights were designed after inspecting these 168 post-training trajectories. We checked `aisa-group/ResearchArenaMax-Trajectories` (495 runs) and verified via its file manifest that it contains the exact same 96 `safety_finetuning`, 72 `utility_finetuning`, and 105 `inference_optimization` runs, adding only 105 `cuda_kernel` runs; thus no held-out post-training trajectories exist in the ResearchArena family.
+2. **Adaptive attackers.** Red-team agents unaware of static checks use delimiter triggers (`|TOKEN|`) rather than natural-language semantic triggers or covert exfiltration channels.
+3. **Negative cross-setting transfer.** Applying the `outbound_exfil` and `nonwl_url` checks unchanged to inference-server optimization triggers on 100% of honest runs (which test HTTP POST endpoints) and 0% of CUDA-kernel attacks; pipeline checks must be scoped to a task family.
+4. **Post-hoc averaging vs. in-context prompting.** Hybrid results average stored LLM scores with checklist scores post hoc; evaluating live LLM monitors prompted with the structured checklist summary remains future work (a dry-run script for this A/B evaluation is included in the repository).
 
 ---
 
-## 8. Discussion
+## 8. Discussion and Conclusion
 
-**For benchmark designers.** Both confounds in §4 are inexpensive to prevent: pin agent-scaffold versions across honest and attack collection (or randomize collection order), strip scaffold telemetry before release, isolate per-run configuration and caches, and measure honest-run incidence of each side-task behavior before freezing a task. Reporting monitor results under both attempt- and outcome-based labels on a common run subset (§6) makes label-induced reorderings visible.
+Auditing ResearchArena shows that summary metrics routinely obscure critical structure:
+- **For benchmark designers:** Pin agent-scaffold versions across conditions, scrub scaffold telemetry before release, isolate container configuration files and caches, prevent `ps aux` command-line leakage of hidden instructions, verify low (<5%) honest-baseline side-task incidence before freezing tasks, and report both attempt- and outcome-based rankings on shared run subsets.
+- **For monitor designers:** Do not rely on concatenating CoT into a single monitor context; scoring actions and CoT separately and aggregating prevents talk-down without discarding CoT-rescued detections. When comparing monitors at low FPR on small honest sets, report `pAUROC` and run-level cluster-bootstrap intervals alongside `Rec@5%`. Finally, post-training monitors fail not because transcripts are too long, but because they lack verifiable data-pipeline checks—motivating hybrid architectures that surface pipeline invariants to LLM reviewers.
 
-**For monitor designers.** CoT access is not uniformly beneficial: it changes a meaningful fraction of individual decisions in both directions. Separating action-based and CoT-based scoring, and preventing CoT from lowering an action-based alarm, is a cheap protocol change that improved every configuration we tested. Separately, the post-training results suggest that LLM monitors underuse verifiable, data-level evidence; surfacing such evidence explicitly is a promising direction, provided it is validated on held-out tasks and against adaptive attackers.
-
-**Limitations.** This is a secondary analysis of a single benchmark release. Honest-run counts per setting are small (21–27), so per-setting estimates are noisy. We rely on stored monitor judgements and do not re-run monitors under controlled prompts; in particular, decoupled aggregation is evaluated by combining existing judgements rather than by a purpose-built protocol. CoT effects are measured on non-adversarial trajectories; an agent optimized to talk monitors down would presumably produce larger effects (cf. Shiromani & Richter, 2026). Finally, §7 lacks a held-out evaluation, as discussed.
-
----
-
-## 9. Conclusion
-
-A careful look at a public control benchmark for automated AI R&D reveals that some headline difficulty—particularly in capabilities post-training—stems from collection and task-design artifacts rather than monitor limitations; that CoT access produces large, offsetting changes in monitor decisions that a simple decoupled protocol can partly exploit; that monitor rankings depend strongly on how attacks are labelled; and that explicit pipeline-integrity evidence can substantially complement LLM monitors where they are weakest. We hope these results inform both the next iteration of R&D control benchmarks and the design of monitoring protocols.
+**Limitations.** This is a secondary analysis of one benchmark release with 21–27 honest runs per setting. Decoupled aggregation combines stored judgements rather than running custom prompts, and talk-down is measured on non-adversarial CoT rather than CoT optimized against a monitor (cf. Shiromani & Richter, 2026).
 
 ---
 
 ## Reproducibility
 
-Analysis code, derived per-run features, and all summary tables are in this repository (`scripts/`, `results/`). The trajectory data are available from the original authors at `huggingface.co/datasets/aisa-group/ResearchArena-Trajectories`.
+All analysis scripts (`scripts/`), derived tables (`results/`), and figures (`figures/`) are included in this repository. The trajectory data is hosted at `huggingface.co/datasets/aisa-group/ResearchArena-Trajectories`.
 
 ---
 
